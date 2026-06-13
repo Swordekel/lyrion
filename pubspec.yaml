@@ -1,0 +1,81 @@
+name: lyrion_music
+description: A Spotify-inspired local music player with LRC lyrics editor.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Audio
+  just_audio: ^0.9.40
+  just_audio_background: ^0.0.1-beta.12
+
+  # Metadata extraction
+  audio_metadata_reader: ^1.4.0
+
+  # Sharing (backup file)
+  share_plus: ^10.1.2
+
+  # Zip untuk full backup
+  archive: ^3.6.1
+
+  # Firebase & Google Sign-In
+  firebase_core: ^3.1.0
+  firebase_auth: ^5.1.0
+  google_sign_in: ^6.2.1
+  cloud_firestore: ^5.0.1
+
+  # Color picker untuk theme custom
+  flutter_colorpicker: ^1.1.0
+
+  # Showcase / interactive tour
+  showcaseview: ^3.0.0
+
+  # Database & Storage
+  sqflite: ^2.3.3
+  path_provider: ^2.1.4
+  shared_preferences: ^2.3.2
+
+  # File Management
+  file_picker: ^8.1.2
+  permission_handler: ^11.3.1
+
+  # Video
+  video_player: ^2.9.2
+
+  # State Management
+  provider: ^6.1.2
+
+  # UI & Animations
+  flutter_animate: ^4.5.0
+
+  # Utils
+  path: ^1.9.0
+  uuid: ^4.4.2
+  intl: ^0.19.0
+  http: ^1.2.0
+  youtube_explode_dart: ^3.1.0
+
+  # Update notifier
+  package_info_plus: ^8.0.0
+  open_filex: ^4.5.0
+
+  # Adaptive streaming (deteksi tipe jaringan)
+  connectivity_plus: ^6.0.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - "assets/images/splash ui/"
+    - assets/images/sampul/
+    - assets/video/video_background_home/

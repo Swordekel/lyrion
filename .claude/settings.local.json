@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(Get-ChildItem -Path \"C:\\\\Users\\\\chris\\\\Documents\\\\vibe_music\" -Recurse -Force | Select-Object FullName | ForEach-Object { $_.FullName.Replace\\(\"C:\\\\Users\\\\chris\\\\Documents\\\\vibe_music\\\\\", \"\"\\) } | Sort-Object)",
+      "PowerShell(flutter doctor 2>&1)",
+      "Bash(flutter analyze *)",
+      "Bash(break)",
+      "Bash(seq 1 36)",
+      "Bash(sleep 5)",
+      "Bash(grep -q 'Syncing files\\\\|error:' C:/Users/chris/AppData/Local/Temp/claude/C--Users-chris-Documents-vibe-music/a01e0875-b3cc-4e74-98f7-05e1ab94e699/tasks/bl8wardnr.output)",
+      "Bash(grep 'Built\\\\|error:\\\\|Syncing' C:/Users/chris/AppData/Local/Temp/claude/C--Users-chris-Documents-vibe-music/a01e0875-b3cc-4e74-98f7-05e1ab94e699/tasks/bl8wardnr.output)",
+      "Bash(flutter build *)",
+      "Bash(find /c/Users/chris -name \"settings\" -path \"*/flutter*\" 2>/dev/null | head -5 *)",
+      "Bash(xargs grep -l \"jdk\")",
+      "Bash(flutter config *)",
+      "Bash(printf -- '-server KNOWN\\\\n-client IGNORE\\\\n')",
+      "Read(//tmp/**)",
+      "Bash(xxd \"C:/Program Files/Android/Android Studio/jbr/lib/jvm.cfg\")",
+      "Bash(python3 -c ' *)",
+      "Bash(du -sh .)",
+      "Bash(du -sh build)",
+      "Bash(du -sh .dart_tool)",
+      "Bash(cd \"/c/Users/chris/Documents/vibe_music\" && head -10 lib/screens/liked_songs_screen.dart | grep -n \"import\")",
+      "Bash(cd \"/c/Users/chris/Documents/vibe_music\" && grep -n \"assets\" pubspec.yaml)",
+      "Bash(dart fix *)",
+      "Bash(awk -F' - ' '{print $3}')",
+      "Bash(awk -F: '{print $1\":\"$2}')",
+      "Bash(python3 /tmp/fix_const.py)",
+      "Bash(cat > *)",
+      "Bash(python3 /tmp/fix_const2.py)",
+      "Bash(cat)",
+      "Bash(python3 /c/Users/chris/AppData/Local/Temp/fix_const.py)",
+      "Bash(flutter pub *)",
+      "Bash(sed -i \"s|style: Theme.of\\(context\\).textTheme.titleLarge\\)|style: Theme.of\\(context\\).textTheme.titleLarge?.copyWith\\(color: textColor\\)\\)|g\" lib/screens/home_screen.dart)",
+      "Bash(sed -i \"s|style: Theme.of\\(context\\).textTheme.titleLarge\\),|style: Theme.of\\(context\\).textTheme.titleLarge?.copyWith\\(color: textColor\\)\\),|g\" lib/screens/home_screen.dart)",
+      "Bash(awk 'NR>=200 && NR<=265' lib/screens/home_screen.dart)",
+      "Bash(awk 'NR>=265 && NR<=295' lib/screens/home_screen.dart)",
+      "PowerShell(& \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\" connect 127.0.0.1:7555; & \"$env:LOCALAPPDATA\\\\Android\\\\Sdk\\\\platform-tools\\\\adb.exe\" devices)",
+      "Bash(flutter run *)"
+    ]
+  }
+}
