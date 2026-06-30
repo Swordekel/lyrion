@@ -7,6 +7,8 @@ import '../app.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../services/backup_service.dart';
+import '../services/update_service.dart';
+import '../widgets/update_dialog.dart';
 import '../theme/app_theme.dart';
 import 'equalizer_screen.dart';
 import 'onboarding_screen.dart';
@@ -406,6 +408,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     debugPrint('[Tour] Settings start error: $e');
                   }
                 },
+              ),
+
+              _section('Aplikasi'),
+              _tile(
+                icon: Icons.system_update_alt,
+                title: 'Cek Pembaruan',
+                subtitle: 'Periksa apakah ada versi terbaru',
+                onTap: () => _checkForUpdate(context),
               ),
 
               const SizedBox(height: 24),
@@ -911,6 +921,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 fontSize: 13,
                 fontWeight: FontWeight.bold)),
       );
+
+  // ── Cek Pembaruan manual ───────────────────────────────────────────────────
+  Future<void> _checkForUpdate(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('Memeriksa pembaruan…'),
+      duration: Duration(seconds: 2),
+    ));
+
+    final info = await UpdateService().fetchLatest();
+    if (!context.mounted) return;
+
+    if (info == null) {
+      messenger.showSnackBar(SnackBar(
+        content: const Text('Tidak dapat memeriksa pembaruan saat ini. '
+            'Pastikan info versi sudah dikonfigurasi & koneksi aktif.'),
+        backgroundColor: AppColors.error,
+      ));
+      return;
+    }
+
+    final available = await UpdateService().isUpdateAvailable(info);
+    if (!context.mounted) return;
+
+    if (available) {
+      await UpdateDialog.show(context, info);
+    } else {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Kamu sudah memakai versi terbaru (v${info.latestVersion}).'),
+        backgroundColor: AppColors.primary,
+      ));
+    }
+  }
 
   Widget _tile({
     required IconData icon,

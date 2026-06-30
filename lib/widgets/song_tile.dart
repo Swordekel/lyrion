@@ -28,15 +28,20 @@ class SongTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerProvider>();
-    final isCurrent = player.currentSong?.id == song.id;
+    // Hanya rebuild tile ini saat status "sedang diputar" berubah — bukan
+    // pada setiap notifikasi PlayerProvider (play/pause/posisi). Aksi tap
+    // memakai context.read agar tidak ikut memicu rebuild.
+    final isCurrent = context.select<PlayerProvider, bool>(
+      (p) => p.currentSong?.id == song.id,
+    );
     final titleColor = overrideTextColor ?? AppColors.onBackground;
     final subColor = overrideTextColor != null
         ? overrideTextColor!.withValues(alpha: 0.7)
         : AppColors.onSurface;
 
     return ListTile(
-      onTap: () => player.playQueue(queue, startIndex: index),
+      onTap: () =>
+          context.read<PlayerProvider>().playQueue(queue, startIndex: index),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading: CoverArt(path: song.coverPath, size: 48),
       title: Text(

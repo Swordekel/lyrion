@@ -24,6 +24,18 @@ class LyricsLine {
       }
     }
 
+    // Lirik polos (tanpa timestamp [mm:ss.xx]) — tetap tampilkan statis dengan
+    // timestamp nol. Layar lirik tidak meng-highlight/auto-scroll bila semua
+    // baris bertimestamp nol (lihat PlayerProvider).
+    if (lines.isEmpty) {
+      for (final raw in lrcContent.split('\n')) {
+        final t = raw.trim();
+        if (t.isEmpty) continue;
+        lines.add(LyricsLine(timestamp: Duration.zero, text: t));
+      }
+      return lines; // pertahankan urutan asli
+    }
+
     lines.sort((a, b) => a.timestamp.compareTo(b.timestamp));
     return lines;
   }

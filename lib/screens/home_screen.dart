@@ -75,6 +75,10 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) setState(() {});
     } catch (e) {
       debugPrint('Error init home bg video: $e');
+      // Tandai source ini sudah dicoba agar build() tidak memanggil _syncVideoBg
+      // berulang tiap frame (rebuild-loop/freeze) saat video gagal dimuat.
+      _loadedBgVideo = source;
+      if (mounted) setState(() {});
     }
   }
 
@@ -579,6 +583,11 @@ class _HomeScreenState extends State<HomeScreen> {
               : Image.file(
                   File(tp.homeBgPhotoPath!),
                   fit: BoxFit.cover,
+                  // Decode selebar layar, bukan resolusi penuh foto.
+                  cacheWidth: (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .round(),
+                  filterQuality: FilterQuality.low,
                   errorBuilder: (_, __, ___) =>
                       Container(color: AppColors.background),
                 ),

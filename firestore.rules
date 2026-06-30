@@ -1,0 +1,124 @@
+rules_version = '2';
+
+// ============================================================================
+// Lyrion — Firestore Security Rules
+//
+// PENTING: Pengecekan kepemilikan di kode Dart (mis. "creatorId == uid")
+// hanyalah UX, BUKAN keamanan. Tanpa rules ini, siapa pun yang mengekstrak
+// konfigurasi Firebase dari APK bisa membaca/menulis/menghapus dokumen apa pun
+// langsung lewat SDK/REST, melewati aplikasi. Rules inilah satu-satunya batas
+// keamanan yang sebenarnya.
+//
+// Deploy:  firebase deploy --only firestore:rules
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // ── Konfigurasi versi aplikasi (dokumen: app_config/version) ───────────
+    // Sumber tunggal info update (dibaca UpdateService). Dibaca publik karena
+    // update-check berjalan di splash SEBELUM login.
+    // Tulis HANYA dari Firebase Console / Admin SDK — jangan pernah dari klien,
+    // karena downloadUrl/sha256 di sini menentukan APK yang dipasang user.
+    match /app_config/{doc} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ── Profil pengguna ────────────────────────────────────────────────────
+    // Bisa dibaca semua user login (dibutuhkan komunitas & chat).
+    // Hanya pemilik yang boleh menulis profilnya sendiri.
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isOwner(uid)
+        && (!('displayName' in request.resource.data)
+            || (request.resource.data.displayName is string
+                && request.resource.data.displayName.size() <= 50))
+        && (!('bio' in request.resource.data)
+            || (request.resource.data.bio is string
+                && request.resource.data.bio.size() <= 300));
+      allow delete: if false;
+    }
+
+    // ── Kontribusi komunitas (playlist/album publik) ──────────────────────
+    match /shared_contributions/{docId} {
+      allow read: if isSignedIn();
+
+      // Hanya boleh membuat kontribusi atas nama diri sendiri.
+      allow create: if isSignedIn()
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 120;
+
+      // Update penuh hanya oleh pemilik.
+      // Pengecualian: user lain boleh menaikkan counter like/download saja
+      // (increment-only, tidak boleh menurunkan / mengubah field lain).
+      allow update: if isSignedIn() && (
+        resource.data.creatorId == request.auth.uid
+        || (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['likesCount', 'downloadsCount'])
+          && request.resource.data.downloadsCount >= resource.data.downloadsCount
+          && request.resource.data.likesCount >= resource.data.likesCount
+        )
+      );
+
+      allow delete: if isSignedIn()
+        && resource.data.creatorId == request.auth.uid;
+    }
+
+    // ── Pertemanan ─────────────────────────────────────────────────────────
+    // docId deterministik "uidA_uidB". Hanya kedua peserta yang punya akses.
+    match /friendships/{docId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.users;
+      allow create: if isSignedIn()
+        && request.resource.data.users.size() == 2
+        && request.auth.uid in request.resource.data.users
+        && request.resource.data.actionUserId == request.auth.uid;
+      allow update: if isSignedIn() && request.auth.uid in resource.data.users;
+      allow delete: if isSignedIn() && request.auth.uid in resource.data.users;
+    }
+
+    // ── Chat langsung ──────────────────────────────────────────────────────
+    match /chats/{chatId} {
+      allow read: if isSignedIn()
+        && request.auth.uid in resource.data.participants;
+      allow create: if isSignedIn()
+        && request.resource.data.participants.size() == 2
+        && request.auth.uid in request.resource.data.participants;
+      // Update dipakai untuk lastMessage, lastMessageSeen, status typing.
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.participants;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function participants() {
+          return get(/databases/$(database)/documents/chats/$(chatId))
+                   .data.participants;
+        }
+        allow read: if isSignedIn() && request.auth.uid in participants();
+        allow create: if isSignedIn()
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid in participants()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 2000;
+        // Pesan bersifat immutable — tidak boleh diedit/dihapus klien.
+        allow update, delete: if false;
+      }
+    }
+
+    // ── Default deny ───────────────────────────────────────────────────────
+    // Apa pun yang tidak cocok aturan di atas otomatis ditolak.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

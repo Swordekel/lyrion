@@ -74,7 +74,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
           }
         }
         if (!initialized) {
-          _loadedVideoPath = null;
+          // Tandai path ini sudah dicoba agar build() tidak memanggil _initVideo
+          // berulang tiap frame (penyebab freeze/rebuild-loop). Video gagal →
+          // fallback ke cover art.
+          _loadedVideoPath = path;
           if (mounted) setState(() {});
           return;
         }
@@ -104,7 +107,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     } catch (e) {
       debugPrint("Error initializing video: $e");
       _videoCtrl = null;
-      _loadedVideoPath = null;
+      // Tandai sudah dicoba (lihat catatan di atas) — jangan reset ke null,
+      // agar tidak terjadi loop _initVideo → gagal → setState → build → ulang.
+      _loadedVideoPath = path;
     }
     if (mounted) setState(() {});
   }

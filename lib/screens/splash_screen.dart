@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import '../app.dart';
 import '../theme/app_theme.dart';
 import 'onboarding_screen.dart';
 
-import '../services/cloud_service.dart';
 import '../services/update_service.dart';
 import '../widgets/update_dialog.dart';
 
@@ -18,7 +16,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  Map<String, dynamic>? _updateData;
+  UpdateInfo? _pendingUpdate;
 
   @override
   void initState() {
@@ -30,64 +28,29 @@ class _SplashScreenState extends State<SplashScreen> {
     final startTime = DateTime.now();
 
     try {
-      final update = await CloudService().checkAppUpdate();
-      if (update != null) {
-        final latestVersion = update['latestVersion'] as String? ?? '1.0.0';
-        final latestBuild = (update['buildNumber'] as num?)?.toInt() ?? 0;
-        final pkg = await PackageInfo.fromPlatform();
-        final currentBuild = int.tryParse(pkg.buildNumber) ?? 0;
-        final isNewer = latestBuild > 0
-            ? latestBuild > currentBuild
-            : _isVersionNewer(pkg.version, latestVersion);
-        if (isNewer) _updateData = update;
-      }
+      // Guard berlapis: apa pun yang terjadi pada update-check (jaringan lambat,
+      // Play Services bermasalah), splash tetap lanjut setelah maksimal 6 detik.
+      _pendingUpdate = await UpdateService()
+          .checkForUpdate()
+          .timeout(const Duration(seconds: 6), onTimeout: () => null);
     } catch (e) {
       debugPrint('App update check failed: $e');
     }
 
     final elapsed = DateTime.now().difference(startTime);
     final remaining = const Duration(milliseconds: 2500) - elapsed;
-
     if (remaining.inMilliseconds > 0) {
       await Future.delayed(remaining);
     }
 
-    if (mounted) {
-      if (_updateData != null) {
-        _showUpdateDialog();
-      } else {
-        _goToApp();
-      }
+    if (!mounted) return;
+    final update = _pendingUpdate;
+    if (update != null) {
+      await UpdateDialog.show(context, update);
+      if (mounted && !update.forceUpdate) _goToApp();
+    } else {
+      _goToApp();
     }
-  }
-
-  bool _isVersionNewer(String current, String latest) {
-    try {
-      final currentParts = current.split('.').map(int.parse).toList();
-      final latestParts = latest.split('.').map(int.parse).toList();
-      for (var i = 0; i < latestParts.length; i++) {
-        if (i >= currentParts.length) return true;
-        if (latestParts[i] > currentParts[i]) return true;
-        if (latestParts[i] < currentParts[i]) return false;
-      }
-    } catch (e) {
-      debugPrint('Error parsing versions: $e');
-    }
-    return false;
-  }
-
-  void _showUpdateDialog() async {
-    final info = UpdateInfo(
-      latestVersion: _updateData?['latestVersion'] as String? ?? '1.0.0',
-      latestBuildNumber:
-          (_updateData?['buildNumber'] as num?)?.toInt() ?? 0,
-      releaseNotes: _updateData?['releaseNotes'] as String? ??
-          'Peningkatan performa dan perbaikan bug.',
-      downloadUrl: _updateData?['downloadUrl'] as String? ?? '',
-      forceUpdate: _updateData?['forceUpdate'] as bool? ?? false,
-    );
-    await UpdateDialog.show(context, info);
-    if (mounted && !info.forceUpdate) _goToApp();
   }
 
   Future<void> _goToApp() async {

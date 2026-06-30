@@ -262,85 +262,135 @@ class FileService {
     if (await file.exists()) await file.delete();
   }
 
-  /// Mengunduh lirik dari LRCLIB API berdasarkan artis, judul, dan durasi (dalam detik).
-  /// Menggunakan 3 tingkat fallback pencarian (presisi -> pencarian get -> pencarian search).
-  Future<String?> downloadLyricsOnline(String artist, String title, int durationSec) async {
+  /// Mengunduh lirik dari LRCLIB berdasarkan artis, judul, dan durasi (detik).
+  /// Strategi: get presisi (dengan durasi) → get tanpa durasi → search terstruktur
+  /// → search bebas. Memilih kandidat *synced* dengan durasi terdekat; bila tidak
+  /// ada lirik tersinkron sama sekali, mengembalikan lirik polos (plain) sebagai
+  /// cadangan agar tetap bisa ditampilkan.
+  Future<String?> downloadLyricsOnline(
+      String artist, String title, int durationSec) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 8);
-
-    // Bersihkan nama artis dan judul dari tag video/audio umum serta prefix nama artis
     final cleanArtist = _cleanLyricsSearchString(artist);
     final cleanTitle = _cleanLyricsSearchString(title, artistToStrip: cleanArtist);
+    String enc(String s) => Uri.encodeComponent(s);
 
+    Future<dynamic> fetch(String url) async {
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.add('User-Agent',
+          'LyrionMusic/1.0.0 (contact: github.com/Swordekel/lyrion)');
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) return null;
+      final body = await res.transform(utf8.decoder).join();
+      return jsonDecode(body);
+    }
+
+    String? syncedOf(dynamic o) {
+      if (o is Map) {
+        final s = o['syncedLyrics'] as String?;
+        if (s != null && s.trim().isNotEmpty) return s;
+      }
+      return null;
+    }
+
+    String? plainFallback;
+    void keepPlain(dynamic o) {
+      if (plainFallback != null || o is! Map) return;
+      final p = o['plainLyrics'] as String?;
+      if (p != null && p.trim().isNotEmpty) plainFallback = p;
+    }
+
+    const base = 'https://lrclib.net/api';
     try {
-      // Fallback 1: Pencarian presisi dengan nama artis, judul, dan durasi
-      var uri = Uri.parse(
-        'https://lrclib.net/api/get?artist_name=${Uri.encodeComponent(cleanArtist)}&track_name=${Uri.encodeComponent(cleanTitle)}&duration=$durationSec',
-      );
-      var request = await client.getUrl(uri);
-      request.headers.add('User-Agent', 'LyrionMusic/1.0.0 (contact: github.com/Swordekel/lyrion)');
-      var response = await request.close().timeout(const Duration(seconds: 5));
-      
-      if (response.statusCode == 200) {
-        final body = await response.transform(utf8.decoder).join();
-        final data = jsonDecode(body);
-        if (data['syncedLyrics'] != null && (data['syncedLyrics'] as String).trim().isNotEmpty) {
-          return data['syncedLyrics'] as String;
-        }
-      }
+      // 1) Get presisi dengan durasi (match terbaik)
+      var data = await fetch(
+          '$base/get?artist_name=${enc(cleanArtist)}&track_name=${enc(cleanTitle)}&duration=$durationSec');
+      var s = syncedOf(data);
+      if (s != null) return s;
+      keepPlain(data);
 
-      // Fallback 2: Pencarian dengan nama artis dan judul saja (jika durasi beda tipis)
-      uri = Uri.parse(
-        'https://lrclib.net/api/get?artist_name=${Uri.encodeComponent(cleanArtist)}&track_name=${Uri.encodeComponent(cleanTitle)}',
-      );
-      request = await client.getUrl(uri);
-      request.headers.add('User-Agent', 'LyrionMusic/1.0.0 (contact: github.com/Swordekel/lyrion)');
-      response = await request.close().timeout(const Duration(seconds: 5));
-      
-      if (response.statusCode == 200) {
-        final body = await response.transform(utf8.decoder).join();
-        final data = jsonDecode(body);
-        if (data['syncedLyrics'] != null && (data['syncedLyrics'] as String).trim().isNotEmpty) {
-          return data['syncedLyrics'] as String;
-        }
-      }
+      // 2) Get tanpa durasi (toleransi durasi beda)
+      data = await fetch(
+          '$base/get?artist_name=${enc(cleanArtist)}&track_name=${enc(cleanTitle)}');
+      s = syncedOf(data);
+      if (s != null) return s;
+      keepPlain(data);
 
-      // Fallback 3: Pencarian bebas/search query jika get tidak menghasilkan apa-apa
-      uri = Uri.parse(
-        'https://lrclib.net/api/search?q=${Uri.encodeComponent("$cleanArtist $cleanTitle")}',
-      );
-      request = await client.getUrl(uri);
-      request.headers.add('User-Agent', 'LyrionMusic/1.0.0 (contact: github.com/Swordekel/lyrion)');
-      response = await request.close().timeout(const Duration(seconds: 5));
-      
-      if (response.statusCode == 200) {
-        final body = await response.transform(utf8.decoder).join();
-        final List<dynamic> results = jsonDecode(body);
-        for (final item in results) {
-          if (item['syncedLyrics'] != null && (item['syncedLyrics'] as String).trim().isNotEmpty) {
-            return item['syncedLyrics'] as String;
-          }
-        }
-      }
+      // 3) Search terstruktur → synced berdurasi terdekat
+      var list = await fetch(
+          '$base/search?artist_name=${enc(cleanArtist)}&track_name=${enc(cleanTitle)}');
+      s = _bestSyncedByDuration(list, durationSec,
+          onPlain: (p) => plainFallback ??= p);
+      if (s != null) return s;
+
+      // 4) Search bebas (judul + artis digabung)
+      list = await fetch('$base/search?q=${enc("$cleanArtist $cleanTitle")}');
+      s = _bestSyncedByDuration(list, durationSec,
+          onPlain: (p) => plainFallback ??= p);
+      if (s != null) return s;
+
+      // 5) Tidak ada synced → kembalikan plain bila ada
+      return plainFallback;
     } catch (e) {
       stderr.writeln('Error downloading lyrics from LRCLIB: $e');
+      return plainFallback;
     } finally {
       client.close();
     }
-    return null;
+  }
+
+  /// Dari daftar hasil LRCLIB, kembalikan syncedLyrics berdurasi paling dekat
+  /// dengan [durationSec]. Memanggil [onPlain] dengan plainLyrics terdekat
+  /// sebagai cadangan bila tidak ada satupun synced.
+  String? _bestSyncedByDuration(dynamic list, int durationSec,
+      {void Function(String plain)? onPlain}) {
+    if (list is! List) return null;
+    Map? bestSynced;
+    num bestSyncedDiff = double.infinity;
+    Map? bestPlain;
+    num bestPlainDiff = double.infinity;
+    for (final item in list) {
+      if (item is! Map) continue;
+      final dur = (item['duration'] as num?)?.toDouble() ?? 0;
+      final diff = (dur - durationSec).abs();
+      final synced = item['syncedLyrics'] as String?;
+      final plain = item['plainLyrics'] as String?;
+      if (synced != null && synced.trim().isNotEmpty && diff < bestSyncedDiff) {
+        bestSynced = item;
+        bestSyncedDiff = diff;
+      }
+      if (plain != null && plain.trim().isNotEmpty && diff < bestPlainDiff) {
+        bestPlain = item;
+        bestPlainDiff = diff;
+      }
+    }
+    if (bestPlain != null && onPlain != null) {
+      onPlain(bestPlain['plainLyrics'] as String);
+    }
+    return bestSynced != null ? bestSynced['syncedLyrics'] as String : null;
   }
 
   String _cleanLyricsSearchString(String s, {String? artistToStrip}) {
     var cleaned = s;
-    
-    // Jika ada info artist yang mendahului judul (misal "Artist - Title"), hapus artist-nya
+
+    // Buang penanda channel YouTube umum dari artis ("- Topic", "VEVO").
+    cleaned = cleaned.replaceAll(
+        RegExp(r'\s*-\s*topic\s*$', caseSensitive: false), '');
+    cleaned =
+        cleaned.replaceAll(RegExp(r'\s*VEVO\s*$', caseSensitive: false), '');
+
+    // Jika ada info artist yang mendahului judul ("Artist - Title"), hapus artisnya
     if (artistToStrip != null && artistToStrip.trim().isNotEmpty) {
-      final artistPattern = RegExp('^${RegExp.escape(artistToStrip.trim())}' r'\s*[-–—:]\s*', caseSensitive: false);
+      final artistPattern = RegExp(
+          '^${RegExp.escape(artistToStrip.trim())}' r'\s*[-–—:]\s*',
+          caseSensitive: false);
       cleaned = cleaned.replaceFirst(artistPattern, '');
     }
 
     final regexes = [
-      RegExp(r'\s*[\(\[][^\]\)]*(?:official|video|audio|lyrics|hd|4k|mv|music video|remastered|version)[^\]\)]*[\)\]]', caseSensitive: false),
+      RegExp(
+          r'\s*[\(\[][^\]\)]*(?:official|video|audio|lyrics|lyric|hd|4k|mv|music video|remastered|version|visualizer|lirik)[^\]\)]*[\)\]]',
+          caseSensitive: false),
       RegExp(r'\s*feat\..*$', caseSensitive: false),
       RegExp(r'\s*ft\..*$', caseSensitive: false),
     ];

@@ -43,6 +43,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
     });
     final ok = await UpdateService().downloadAndInstall(
       widget.info.downloadUrl,
+      expectedSha256: widget.info.sha256,
       onProgress: (p) {
         if (mounted) setState(() => _progress = p);
       },

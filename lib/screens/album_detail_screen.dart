@@ -496,16 +496,26 @@ class _AlbumDetailScreenState extends State<AlbumDetailScreen> {
     );
 
     try {
-      final songDataList = _songs.map((s) => {
-        'title': s.title,
-        'artist': s.artist,
-        'album': s.album,
-        'filePath': s.filePath.startsWith('youtube:') ? s.filePath : (s.youtubeId != null ? 'youtube:${s.youtubeId}' : ''),
-        'coverPath': s.coverPath != null && s.coverPath!.startsWith('http') ? s.coverPath : null,
-        'videoPath': s.videoPath != null && s.videoPath!.startsWith('youtube:') ? s.videoPath : (s.youtubeId != null ? 'youtube:${s.youtubeId}' : null),
-        'duration': s.duration,
-        'youtubeId': s.youtubeId,
-      }).toList();
+      final songDataList = <Map<String, dynamic>>[];
+      for (final s in _songs) {
+        // Sertakan isi lirik (.lrc) agar ikut terbagikan saat di-impor user lain.
+        String? lrcContent;
+        if (s.lrcPath != null) {
+          final resolved = await FileService().resolvePath(s.lrcPath);
+          if (resolved != null) lrcContent = await FileService().readLrc(resolved);
+        }
+        songDataList.add({
+          'title': s.title,
+          'artist': s.artist,
+          'album': s.album,
+          'filePath': s.filePath.startsWith('youtube:') ? s.filePath : (s.youtubeId != null ? 'youtube:${s.youtubeId}' : ''),
+          'coverPath': s.coverPath != null && s.coverPath!.startsWith('http') ? s.coverPath : null,
+          'videoPath': s.videoPath != null && s.videoPath!.startsWith('youtube:') ? s.videoPath : (s.youtubeId != null ? 'youtube:${s.youtubeId}' : null),
+          'duration': s.duration,
+          'youtubeId': s.youtubeId,
+          'lrc': lrcContent,
+        });
+      }
 
       if (isUpdate && existing != null) {
         await CloudService().updateContribution(

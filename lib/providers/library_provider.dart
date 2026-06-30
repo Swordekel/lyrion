@@ -390,6 +390,7 @@ class LibraryProvider extends ChangeNotifier {
       final videoPath = data['videoPath'] as String?;
       final duration = data['duration'] as int? ?? 0;
       final youtubeId = data['youtubeId'] as String?;
+      final lrc = data['lrc'] as String?; // isi lirik yang ikut dibagikan (opsional)
 
       // Cek apakah lagu dengan filePath atau youtubeId yang sama sudah ada di library
       Song? existing;
@@ -424,6 +425,25 @@ class LibraryProvider extends ChangeNotifier {
           youtubeId: youtubeId,
         );
         finalSongId = await _db.insertSong(song);
+
+        // Pulihkan lirik: pakai LRC yang ikut dibagikan; bila tidak ada
+        // (mis. kontribusi lama), coba unduh otomatis dari LRCLIB.
+        try {
+          final fileService = FileService();
+          String? lrcContent = lrc?.trim();
+          if (lrcContent == null || lrcContent.isEmpty) {
+            lrcContent = await fileService.downloadLyricsOnline(
+                artist, title, duration ~/ 1000);
+          }
+          if (lrcContent != null && lrcContent.trim().isNotEmpty) {
+            final lrcPath =
+                await fileService.saveLrc(finalSongId.toString(), lrcContent);
+            await _db.updateSong(
+                song.copyWith(id: finalSongId, lrcPath: lrcPath));
+          }
+        } catch (e) {
+          debugPrint('Import lirik gagal untuk "$title": $e');
+        }
       }
 
       // Hubungkan ke playlist jika ada playlistId

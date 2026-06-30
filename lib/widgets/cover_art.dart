@@ -18,29 +18,50 @@ class CoverArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Decode gambar pada resolusi tampilan (bukan resolusi penuh) agar hemat
+    // CPU & memori — krusial untuk thumbnail kecil di list yang panjang.
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (size * dpr).round();
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: SizedBox(
         width: size,
         height: size,
-        child: path != null
-            ? (path!.startsWith('http')
-                ? Image.network(
-                    path!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (ctx, err, stack) => _placeholder(),
-                  )
-                : File(path!).existsSync()
-                    ? Image.file(File(path!), fit: BoxFit.cover)
-                    : smartId != null && smartId! < 0
-                        ? _smartCover(smartId!)
-                        : _placeholder())
-            : smartId != null && smartId! < 0
-                ? _smartCover(smartId!)
-                : _placeholder(),
+        child: _buildImage(cachePx),
       ),
     );
   }
+
+  /// Pilih sumber gambar. Tidak ada lagi `existsSync()` (I/O disk sinkron di
+  /// UI thread) — file yang hilang ditangani lewat `errorBuilder` saat decode
+  /// async, sehingga build tetap ringan.
+  Widget _buildImage(int cachePx) {
+    final p = path;
+    if (p != null && p.isNotEmpty) {
+      if (p.startsWith('http')) {
+        return Image.network(
+          p,
+          fit: BoxFit.cover,
+          cacheWidth: cachePx,
+          filterQuality: FilterQuality.low,
+          errorBuilder: (ctx, err, stack) => _fallback(),
+        );
+      }
+      return Image.file(
+        File(p),
+        fit: BoxFit.cover,
+        cacheWidth: cachePx,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
+        errorBuilder: (ctx, err, stack) => _fallback(),
+      );
+    }
+    return _fallback();
+  }
+
+  Widget _fallback() =>
+      (smartId != null && smartId! < 0) ? _smartCover(smartId!) : _placeholder();
 
   Widget _smartCover(int id) {
     final String assetPath;

@@ -235,7 +235,8 @@ class _LyricsScreenState extends State<LyricsScreen> {
         }
         if (!initialized) {
           debugPrint('[Video] Semua attempt gagal, lewati video bg');
-          _loadedVideoPath = null;
+          // Tandai sudah dicoba agar tidak terjadi loop _initVideo tiap frame.
+          _loadedVideoPath = path;
           if (mounted) setState(() {});
           return;
         }
@@ -245,6 +246,8 @@ class _LyricsScreenState extends State<LyricsScreen> {
         final resolved = await FileService().resolvePath(path);
         if (resolved == null) {
           debugPrint('Video file missing: $path');
+          // Tandai sudah dicoba agar tidak terjadi loop _initVideo tiap frame.
+          _loadedVideoPath = path;
           if (mounted) setState(() {});
           return;
         }
@@ -273,7 +276,8 @@ class _LyricsScreenState extends State<LyricsScreen> {
     } catch (e) {
       debugPrint('Error init video lyrics: $e');
       _videoCtrl = null;
-      _loadedVideoPath = null;
+      // Tandai sudah dicoba (jangan reset null) agar tidak terjadi rebuild-loop.
+      _loadedVideoPath = path;
     }
     if (mounted) setState(() {});
   }

@@ -94,6 +94,18 @@ echo   File APK: %DESKTOP%\Lyrion.apk
 echo   Backup:   %DESKTOP%\Lyrion_%TIMESTAMP%.apk
 echo   Ukuran:   %APK_MB% MB
 echo.
+
+REM ── Hitung SHA-256 untuk verifikasi update ──────────────────────────────
+REM Salin nilai hash di bawah ke dokumen Firestore app_config/version (field
+REM "sha256"). Aplikasi akan menolak APK yang hash-nya tidak cocok.
+set APK_SHA=
+for /f "skip=1 tokens=* delims=" %%H in ('certutil -hashfile "%DESKTOP%\Lyrion.apk" SHA256 ^| findstr /v ":"') do (
+    if not defined APK_SHA set APK_SHA=%%H
+)
+set APK_SHA=%APK_SHA: =%
+echo   SHA-256 (untuk field "sha256" di Firestore app_config/version):
+echo   %APK_SHA%
+echo.
 echo   Siap dibagikan via WhatsApp / Telegram / Drive!
 echo.
 

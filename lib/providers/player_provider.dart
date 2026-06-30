@@ -28,6 +28,7 @@ class PlayerProvider extends ChangeNotifier {
   List<Song> _queue = [];
   int _currentIndex = 0;
   List<LyricsLine> _lyrics = [];
+  bool _lyricsSynced = false; // true bila lirik punya timestamp (bisa auto-scroll)
   int _activeLyricIndex = -1;
   bool _shuffle = false;
   RepeatMode _repeat = RepeatMode.off;
@@ -169,7 +170,8 @@ class PlayerProvider extends ChangeNotifier {
       }
     }
 
-    if (_lyrics.isEmpty) return;
+    // Lirik polos (tanpa timestamp) tidak di-highlight/auto-scroll.
+    if (_lyrics.isEmpty || !_lyricsSynced) return;
     int idx = -1;
     for (int i = 0; i < _lyrics.length; i++) {
       if (pos >= _lyrics[i].timestamp) idx = i;
@@ -321,6 +323,7 @@ class PlayerProvider extends ChangeNotifier {
         if (resolvedAudio == null) {
           _error = "File audio tidak ditemukan: ${song.title}";
           debugPrint('Audio file missing: ${song.filePath}');
+          _loadingSource = false; // jangan biarkan mini-player nyangkut di spinner
           notifyListeners();
           return;
         }
@@ -372,12 +375,14 @@ class PlayerProvider extends ChangeNotifier {
 
   Future<void> _loadLyrics(Song song) async {
     _lyrics = [];
+    _lyricsSynced = false;
     if (song.lrcPath == null) return;
     final resolved = await _fileService.resolvePath(song.lrcPath);
     if (resolved == null) return;
     final content = await _fileService.readLrc(resolved);
     if (content != null) {
       _lyrics = LyricsLine.parseLrc(content);
+      _lyricsSynced = _lyrics.any((l) => l.timestamp > Duration.zero);
     }
   }
 
@@ -457,7 +462,16 @@ class PlayerProvider extends ChangeNotifier {
 
   void cycleRepeat() {
     _repeat = RepeatMode.values[(_repeat.index + 1) % RepeatMode.values.length];
+    _applyLoopMode();
     notifyListeners();
+  }
+
+  /// Mode "Satu lagu" memakai loop bawaan player (mulus & andal, termasuk untuk
+  /// stream YouTube) sehingga tidak mentok di akhir lagu. Mode lain pakai
+  /// LoopMode.off karena antrean dikelola manual (lihat [_handleSongEnd]).
+  void _applyLoopMode() {
+    _player.setLoopMode(
+        _repeat == RepeatMode.one ? LoopMode.one : LoopMode.off);
   }
 
   Future<void> addToQueue(Song song) async {

@@ -267,20 +267,6 @@ class CloudService {
     }
   }
 
-  /// Memeriksa ketersediaan versi aplikasi terbaru dari Firebase
-  Future<Map<String, dynamic>?> checkAppUpdate() async {
-    try {
-      final doc = await _db.collection('app_config').doc('version').get();
-      if (doc.exists) {
-        return doc.data() as Map<String, dynamic>;
-      }
-      return null;
-    } catch (e) {
-      debugPrint('Error checking app update: $e');
-      return null;
-    }
-  }
-
   /// Memperbarui informasi profil pengguna di Firestore
   Future<void> updateUserProfile({
     String? displayName,
