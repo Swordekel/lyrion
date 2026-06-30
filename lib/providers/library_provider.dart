@@ -407,8 +407,10 @@ class LibraryProvider extends ChangeNotifier {
       }
 
       int finalSongId;
+      Song baseSong;
       if (existing != null) {
         finalSongId = existing.id!;
+        baseSong = existing;
       } else {
         // Buat lagu baru
         final song = Song(
@@ -425,21 +427,26 @@ class LibraryProvider extends ChangeNotifier {
           youtubeId: youtubeId,
         );
         finalSongId = await _db.insertSong(song);
+        baseSong = song.copyWith(id: finalSongId);
+      }
 
-        // Pulihkan lirik: pakai LRC yang ikut dibagikan; bila tidak ada
-        // (mis. kontribusi lama), coba unduh otomatis dari LRCLIB.
+      // Pulihkan lirik bila lagu belum punya — berlaku untuk lagu BARU maupun
+      // lagu yang SUDAH ADA tapi belum berlirik. Tidak pernah menimpa lirik
+      // yang sudah ada (mis. hasil edit manual user).
+      if (baseSong.lrcPath == null) {
         try {
           final fileService = FileService();
-          String? lrcContent = lrc?.trim();
-          if (lrcContent == null || lrcContent.isEmpty) {
+          String? lrcContent = lrc?.trim(); // lirik bawaan dari kontribusi
+          // Fallback unduh LRCLIB hanya untuk lagu BARU, agar impor playlist
+          // besar tidak terlalu lama (lirik bawaan dipakai untuk keduanya).
+          if ((lrcContent == null || lrcContent.isEmpty) && existing == null) {
             lrcContent = await fileService.downloadLyricsOnline(
                 artist, title, duration ~/ 1000);
           }
           if (lrcContent != null && lrcContent.trim().isNotEmpty) {
             final lrcPath =
                 await fileService.saveLrc(finalSongId.toString(), lrcContent);
-            await _db.updateSong(
-                song.copyWith(id: finalSongId, lrcPath: lrcPath));
+            await _db.updateSong(baseSong.copyWith(lrcPath: lrcPath));
           }
         } catch (e) {
           debugPrint('Import lirik gagal untuk "$title": $e');
