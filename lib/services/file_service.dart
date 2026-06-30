@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -269,20 +271,46 @@ class FileService {
   /// cadangan agar tetap bisa ditampilkan.
   Future<String?> downloadLyricsOnline(
       String artist, String title, int durationSec) async {
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 8);
     final cleanArtist = _cleanLyricsSearchString(artist);
     final cleanTitle = _cleanLyricsSearchString(title, artistToStrip: cleanArtist);
-    String enc(String s) => Uri.encodeComponent(s);
 
+    // Banyak lagu YouTube menaruh artis DI DALAM judul ("Artis - Judul")
+    // sementara field artist berisi nama channel (mis. "...VEVO" / "- Topic").
+    // Pecah "Artis - Judul" agar dapat artis & judul inti yang andal.
+    String coreArtist = cleanArtist;
+    String coreTitle = cleanTitle;
+    final dash = cleanTitle.indexOf(' - ');
+    if (dash > 0) {
+      coreArtist = cleanTitle.substring(0, dash).trim();
+      coreTitle = cleanTitle.substring(dash + 3).trim();
+    }
+
+    String enc(String s) => Uri.encodeComponent(s);
+    debugPrint('[LRC] cari: artist=$cleanArtist | title=$cleanTitle | '
+        'core=$coreArtist/$coreTitle | dur=$durationSec');
+
+    // Pakai paket http (jalur jaringan yang terbukti jalan di app ini) dengan
+    // timeout longgar — emulator/jaringan lambat butuh waktu lebih untuk TLS.
+    // Tangani error PER-REQUEST (return null) agar satu request gagal tidak
+    // membatalkan SELURUH rangkaian fallback.
     Future<dynamic> fetch(String url) async {
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.add('User-Agent',
-          'LyrionMusic/1.0.0 (contact: github.com/Swordekel/lyrion)');
-      final res = await req.close().timeout(const Duration(seconds: 6));
-      if (res.statusCode != 200) return null;
-      final body = await res.transform(utf8.decoder).join();
-      return jsonDecode(body);
+      try {
+        final res = await http.get(
+          Uri.parse(url),
+          headers: const {
+            'User-Agent':
+                'LyrionMusic/1.0.0 (contact: github.com/Swordekel/lyrion)'
+          },
+        ).timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) {
+          debugPrint('[LRC] ${res.statusCode} $url');
+          return null;
+        }
+        return jsonDecode(res.body);
+      } catch (e) {
+        debugPrint('[LRC] error: $e');
+        return null;
+      }
     }
 
     String? syncedOf(dynamic o) {
@@ -302,40 +330,55 @@ class FileService {
 
     const base = 'https://lrclib.net/api';
     try {
-      // 1) Get presisi dengan durasi (match terbaik)
-      var data = await fetch(
-          '$base/get?artist_name=${enc(cleanArtist)}&track_name=${enc(cleanTitle)}&duration=$durationSec');
-      var s = syncedOf(data);
-      if (s != null) return s;
-      keepPlain(data);
+      // Pasangan (artis, judul) yang dicoba: hasil pecahan dulu, lalu versi clean.
+      final pairs = <List<String>>[
+        [coreArtist, coreTitle],
+        if (coreArtist != cleanArtist || coreTitle != cleanTitle)
+          [cleanArtist, cleanTitle],
+      ];
+      for (final p in pairs) {
+        final a = p[0], t = p[1];
+        if (t.isEmpty) continue;
+        // get presisi (dengan durasi) → tanpa durasi → search terstruktur
+        var data = await fetch(
+            '$base/get?artist_name=${enc(a)}&track_name=${enc(t)}&duration=$durationSec');
+        var s = syncedOf(data);
+        if (s != null) return s;
+        keepPlain(data);
 
-      // 2) Get tanpa durasi (toleransi durasi beda)
-      data = await fetch(
-          '$base/get?artist_name=${enc(cleanArtist)}&track_name=${enc(cleanTitle)}');
-      s = syncedOf(data);
-      if (s != null) return s;
-      keepPlain(data);
+        data = await fetch('$base/get?artist_name=${enc(a)}&track_name=${enc(t)}');
+        s = syncedOf(data);
+        if (s != null) return s;
+        keepPlain(data);
 
-      // 3) Search terstruktur → synced berdurasi terdekat
-      var list = await fetch(
-          '$base/search?artist_name=${enc(cleanArtist)}&track_name=${enc(cleanTitle)}');
+        var list =
+            await fetch('$base/search?artist_name=${enc(a)}&track_name=${enc(t)}');
+        s = _bestSyncedByDuration(list, durationSec,
+            onPlain: (pl) => plainFallback ??= pl);
+        if (s != null) return s;
+      }
+
+      // Fallback tahan banting: cari berdasarkan JUDUL saja, saring kemiripan
+      // artis + durasi terdekat (atasi judul/artis YouTube yang berantakan).
+      var list = await fetch('$base/search?track_name=${enc(coreTitle)}');
+      var s = _bestSyncedByDuration(list, durationSec,
+          artistHint: coreArtist, onPlain: (pl) => plainFallback ??= pl);
+      if (s != null) return s;
+
+      // Search bebas terakhir.
+      list = await fetch('$base/search?q=${enc("$coreArtist $coreTitle")}');
       s = _bestSyncedByDuration(list, durationSec,
-          onPlain: (p) => plainFallback ??= p);
+          artistHint: coreArtist, onPlain: (pl) => plainFallback ??= pl);
       if (s != null) return s;
 
-      // 4) Search bebas (judul + artis digabung)
-      list = await fetch('$base/search?q=${enc("$cleanArtist $cleanTitle")}');
-      s = _bestSyncedByDuration(list, durationSec,
-          onPlain: (p) => plainFallback ??= p);
-      if (s != null) return s;
-
-      // 5) Tidak ada synced → kembalikan plain bila ada
+      // Tidak ada synced → kembalikan plain bila ada.
+      debugPrint(plainFallback != null
+          ? '[LRC] tidak ada synced, pakai lirik polos'
+          : '[LRC] tidak ditemukan sama sekali');
       return plainFallback;
     } catch (e) {
-      stderr.writeln('Error downloading lyrics from LRCLIB: $e');
+      debugPrint('[LRC] gagal: $e');
       return plainFallback;
-    } finally {
-      client.close();
     }
   }
 
@@ -343,14 +386,23 @@ class FileService {
   /// dengan [durationSec]. Memanggil [onPlain] dengan plainLyrics terdekat
   /// sebagai cadangan bila tidak ada satupun synced.
   String? _bestSyncedByDuration(dynamic list, int durationSec,
-      {void Function(String plain)? onPlain}) {
+      {String? artistHint, void Function(String plain)? onPlain}) {
     if (list is! List) return null;
+    final hint = artistHint?.toLowerCase().trim();
+    bool artistOk(Map item) {
+      if (hint == null || hint.isEmpty) return true;
+      final a = (item['artistName'] as String? ?? '').toLowerCase();
+      if (a.isEmpty) return true;
+      return a.contains(hint) || hint.contains(a);
+    }
+
     Map? bestSynced;
     num bestSyncedDiff = double.infinity;
     Map? bestPlain;
     num bestPlainDiff = double.infinity;
     for (final item in list) {
       if (item is! Map) continue;
+      if (!artistOk(item)) continue;
       final dur = (item['duration'] as num?)?.toDouble() ?? 0;
       final diff = (dur - durationSec).abs();
       final synced = item['syncedLyrics'] as String?;
