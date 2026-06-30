@@ -505,8 +505,15 @@ class YoutubeService {
       String url;
       int chosenHeight = 0;
       if (candidates.isNotEmpty) {
-        candidates.sort((a, b) =>
-            b.videoResolution.height.compareTo(a.videoResolution.height));
+        // Utamakan MP4 (H.264) — paling kompatibel di banyak perangkat & emulator
+        // (yang sering tidak punya decoder VP9/AV1, menyebabkan "Source error").
+        // Setelah itu baru pilih resolusi tertinggi.
+        candidates.sort((a, b) {
+          final aMp4 = a.container == StreamContainer.mp4;
+          final bMp4 = b.container == StreamContainer.mp4;
+          if (aMp4 != bMp4) return aMp4 ? -1 : 1;
+          return b.videoResolution.height.compareTo(a.videoResolution.height);
+        });
         url = candidates.first.url.toString();
         chosenHeight = candidates.first.videoResolution.height;
       } else {
